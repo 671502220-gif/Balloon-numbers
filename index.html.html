@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Balloon Numbers Pop - By KruPhim</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Kanit', 'sans-serif'],
+                    },
+                    colors: {
+                        game: {
+                            blue: '#4fc3f7',
+                            darkblue: '#0288d1',
+                            yellow: '#ffeb3b',
+                            red: '#ef5350',
+                            green: '#66bb6a'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Kanit', sans-serif;
+            user-select: none;
+        }
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; 
+        }
+        .pointer-events-auto {
+            pointer-events: auto;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+        }
+        .text-stroke {
+            -webkit-text-stroke: 2px white;
+            paint-order: stroke fill;
+        }
+        .loader {
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #0288d1;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .custom-scroll::-webkit-scrollbar { width: 8px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #888; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: #555; }
+    </style>
+</head>
+<body>
+
+    <video id="webcam" style="display: none;" autoplay playsinline></video>
+    <audio id="bgm" src="https://assets.mixkit.co/music/preview/mixkit-happy-times-158.mp3" loop preload="auto"></audio>
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI Layer -->
+    <div id="ui-layer" class="flex flex-col justify-between">
+        
+        <!-- HUD -->
+        <div id="hud" class="hidden w-full p-4 flex justify-between items-start pointer-events-none">
+            <div class="glass-panel rounded-xl p-3 flex flex-col items-center min-w-[120px]">
+                <span class="text-2xl text-blue-700 font-extrabold drop-shadow-md" id="hud-player-name">ผู้เล่น</span>
+                <span class="text-xl font-bold text-gray-700 mt-1">ข้อ <span id="hud-qnum">1</span><span id="hud-total-q">/10</span></span>
+                <span class="text-sm text-gray-500">เวลา: <span id="hud-time" class="text-red-500 font-bold">60</span> วิ</span>
+            </div>
+            
+            <div class="glass-panel rounded-3xl px-10 py-4 border-4 border-game-blue shadow-lg transform scale-125 mt-4">
+                <h1 id="hud-question" class="text-4xl font-black text-game-darkblue text-stroke drop-shadow-lg tracking-widest">12 + 11 + 14 + 16 = ?</h1>
+            </div>
+
+            <div class="glass-panel rounded-xl p-3 flex flex-col items-center min-w-[120px]">
+                <span class="text-xl font-bold text-gray-700">คะแนน</span>
+                <span id="hud-score" class="text-4xl font-extrabold text-game-green">0</span>
+            </div>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="screen-start" class="absolute inset-0 flex items-center justify-center pointer-events-auto bg-blue-400/30 backdrop-blur-sm z-40">
+            <div class="glass-panel rounded-3xl p-8 max-w-xl w-full text-center relative overflow-hidden">
+                <div class="absolute -top-10 -left-10 w-32 h-32 bg-red-400 rounded-full opacity-50 blur-xl"></div>
+                <div class="absolute -bottom-10 -right-10 w-32 h-32 bg-yellow-400 rounded-full opacity-50 blur-xl"></div>
+                
+                <h1 class="text-5xl font-extrabold text-game-darkblue mb-1 text-stroke tracking-wide text-shadow-lg">
+                    Balloon Numbers Pop
+                </h1>
+                <p class="text-md font-semibold text-gray-600 mb-6">พัฒนาโดย KruPhim</p>
+                
+                <!-- Player Setup Form -->
+                <div class="bg-white/70 p-4 rounded-xl mb-6 text-left border border-blue-200 shadow-inner space-y-4">
+                    <div>
+                        <label class="block text-gray-800 font-bold mb-1">👤 ชื่อผู้เล่น:</label>
+                        <input type="text" id="input-player-name" placeholder="พิมพ์ชื่อของคุณที่นี่..." class="w-full p-2 rounded-lg border-2 border-blue-300 focus:border-game-blue outline-none font-bold text-blue-800">
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-gray-800 font-bold mb-1">🎮 โหมดเกม:</label>
+                            <select id="select-mode" class="w-full p-2 rounded-lg border-2 border-blue-300 outline-none font-bold text-blue-800">
+                                <option value="0">➕ การบวกเลข 4 ชุด (สองหลัก ไม่เกิน 20)</option>
+                                <option value="1">➖ การลบ</option>
+                                <option value="2">✖️ การคูณ</option>
+                                <option value="3">➗ การหาร</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-800 font-bold mb-1">⭐ ระดับความยาก:</label>
+                            <select id="select-level" class="w-full p-2 rounded-lg border-2 border-blue-300 outline-none font-bold text-blue-800">
+                                <option value="1">ระดับ 1 (ง่าย)</option>
+                                <option value="2" selected>ระดับ 2 (ปานกลาง)</option>
+                                <option value="3">ระดับ 3 (ยาก)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="loading-cam" class="hidden flex-col items-center justify-center mb-4">
+                    <div class="loader mb-2"></div>
+                    <p class="text-blue-600 font-semibold text-sm">กำลังเปิดกล้องและระบบ AI...</p>
+                </div>
+
+                <button id="btn-start" class="w-full bg-gradient-to-r from-game-blue to-game-darkblue text-white text-3xl font-bold py-3 rounded-2xl shadow-xl hover:scale-105 transition-transform duration-200 border-4 border-white mb-3">
+                    เริ่มเกมเลย!
+                </button>
+                
+                <div class="flex justify-between mt-2">
+                    <button id="btn-show-stats" class="text-blue-600 font-bold hover:text-blue-800 underline flex items-center">
+                        🏆 ดูสถิติผู้เล่น
+                    </button>
+                    <button id="btn-settings" class="text-gray-500 font-semibold hover:text-gray-800 underline flex items-center">
+                        ⚙️ โหมดครู
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Stats Screen -->
+        <div id="screen-stats" class="hidden absolute inset-0 flex items-center justify-center pointer-events-auto bg-black/60 backdrop-blur-sm z-50">
+            <div class="glass-panel rounded-3xl p-6 max-w-2xl w-full relative h-[80vh] flex flex-col">
+                <h2 class="text-3xl font-bold text-gray-800 mb-4 text-center border-b pb-2">🏆 สถิติผู้เล่น (Leaderboard)</h2>
+                
+                <div class="flex-grow overflow-y-auto custom-scroll pr-2">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-blue-100 text-blue-800">
+                                <th class="p-3 rounded-tl-lg">ชื่อ</th>
+                                <th class="p-3">โหมด/ระดับ</th>
+                                <th class="p-3 text-center">คะแนน</th>
+                                <th class="p-3 text-center rounded-tr-lg">ความแม่นยำ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stats-table-body" class="text-gray-700 bg-white/50"></tbody>
+                    </table>
+                </div>
+
+                <div class="mt-4 pt-4 border-t flex justify-end">
+                    <button id="btn-close-stats" class="bg-red-500 text-white font-bold py-2 px-6 rounded-xl shadow hover:bg-red-600 transition">
+                        ปิดหน้าต่าง
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Settings Screen -->
+        <div id="screen-settings" class="hidden absolute inset-0 flex items-center justify-center pointer-events-auto bg-black/60 backdrop-blur-sm z-50">
+            <div class="glass-panel rounded-3xl p-8 max-w-md w-full relative">
+                <h2 class="text-3xl font-bold text-gray-800 mb-6 text-center border-b pb-4">⚙️ ตั้งค่าเกม (โหมดครู)</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-gray-700 font-bold mb-2">เวลาที่ใช้เล่น (วินาที):</label>
+                        <select id="set-time" class="w-full p-3 rounded-lg border-2 border-gray-300 focus:border-game-blue outline-none text-lg">
+                            <option value="60">60 วินาที</option>
+                            <option value="120" selected>120 วินาที</option>
+                            <option value="240">240 วินาที</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-gray-700 font-bold mb-2">จำนวนข้อ:</label>
+                        <select id="set-questions" class="w-full p-3 rounded-lg border-2 border-gray-300 focus:border-game-blue outline-none text-lg">
+                            <option value="5">5 ข้อ</option>
+                            <option value="10" selected>10 ข้อ</option>
+                            <option value="20">20 ข้อ</option>
+                            <option value="0">ไม่จำกัด</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mt-8 flex gap-4">
+                    <button id="btn-save-settings" class="flex-1 bg-green-500 text-white font-bold py-3 rounded-xl shadow hover:bg-green-600 transition">
+                        บันทึกและปิด
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- End Screen -->
+        <div id="screen-end" class="hidden absolute inset-0 flex items-center justify-center pointer-events-auto bg-black/70 backdrop-blur-md z-50">
+            <div class="glass-panel rounded-3xl p-8 max-w-lg w-full text-center relative">
+                <h1 class="text-5xl font-extrabold text-game-blue mb-2 text-stroke">สรุปผลการเล่น</h1>
+                <div id="end-stars" class="text-6xl mb-4 tracking-widest drop-shadow-lg">⭐⭐⭐</div>
+                <h2 id="end-rank" class="text-3xl font-bold text-gray-800 mb-6">ดีเยี่ยม!</h2>
+                
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <div class="bg-blue-50 rounded-xl p-4 border border-blue-200">
+                        <p class="text-gray-500 font-semibold text-sm">คะแนนรวม</p>
+                        <p id="end-score" class="text-4xl font-black text-game-darkblue">0</p>
+                    </div>
+                    <div class="bg-green-50 rounded-xl p-4 border border-green-200">
+                        <p class="text-gray-500 font-semibold text-sm">ความแม่นยำ</p>
+                        <p id="end-accuracy" class="text-4xl font-black text-game-green">0%</p>
+                    </div>
+                    <div class="bg-white rounded-xl p-3 border border-gray-200 shadow-sm col-span-2 flex justify-around">
+                        <div class="text-center">
+                            <p class="text-xs text-gray-400">ตอบถูก</p>
+                            <p id="end-correct" class="text-2xl font-bold text-green-500">0</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-xs text-gray-400">ตอบผิด</p>
+                            <p id="end-wrong" class="text-2xl font-bold text-red-500">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <button id="btn-restart" class="w-full bg-gradient-to-r from-yellow-400 to-orange-500 text-white text-2xl font-bold py-4 rounded-2xl shadow-xl hover:scale-105 transition-transform duration-200 border-4 border-white">
+                    🔄 กลับไปหน้าแรก
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script>
+// --- 1. CONFIGURATION & STATE ---
+const Config = {
+    timeLimit: 120,    
+    maxQuestions: 10,  
+    numChoices: 4,     
+    mathMode: 0,       
+    difficulty: 2,     
+    colors: ['#ef4444', '#22c55e', '#eab308', '#3b82f6'], 
+    scorePerCorrect: 10,
+    penaltyPerWrong: 5,
+};
+
+const State = {
+    mode: 'MENU', 
+    playerName: 'ผู้เล่นนิรนาม',
+    score: 0,
+    timeRemaining: 0,
+    currentQuestionNum: 1,
+    correctCount: 0,
+    wrongCount: 0,
+    currentMath: null,
+    balloons: [],
+    particles: [],
+    floatingTexts: [],
+    clouds: [],
+    hands: {}, 
+    questionState: 'PLAYING', 
+    delayTimer: 0,
+    screenFlash: 0,
+    lastTimestamp: 0,
+    animationFrameId: null,
+    timerIntervalId: null,
+    camInitialized: false
+};
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d', { alpha: false }); 
+let width, height;
+
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width;
+    canvas.height = height;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- 2. AUDIO SYSTEM ---
+const AudioSys = {
+    ctx: null,
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+    },
+    playOsc(type, freq1, freq2, duration, vol = 0.5) {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.frequency.setValueAtTime(freq1, this.ctx.currentTime);
+        if (freq2) osc.frequency.exponentialRampToValueAtTime(freq2, this.ctx.currentTime + duration);
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+    },
+    playPop() { this.playOsc('sine', 800, 100, 0.15, 0.8); },
+    playError() { this.playOsc('sawtooth', 150, 100, 0.3, 0.3); },
+    playWin() {
+        this.playOsc('sine', 400, 600, 0.1, 0.3);
+        setTimeout(() => this.playOsc('sine', 600, 800, 0.3, 0.5), 100);
+    },
+    playGameOver() { this.playOsc('triangle', 300, 100, 0.5, 0.5); }
+};
+
+// --- 3. STATS MANAGER ---
+const StatsManager = {
+    key: 'balloonStats',
+    saveStat(name, score, accuracy, modeStr, levelStr) {
+        let stats = this.getStats();
+        stats.push({
+            name: name,
+            score: score,
+            accuracy: accuracy,
+            mode: `${modeStr} (Lvl ${levelStr})`,
+            date: new Date().toLocaleDateString('th-TH')
+        });
+        stats.sort((a, b) => b.score - a.score);
+        if (stats.length > 50) stats = stats.slice(0, 50);
+        localStorage.setItem(this.key, JSON.stringify(stats));
+    },
+    getStats() {
+        let data = localStorage.getItem(this.key);
+        return data ? JSON.parse(data) : [];
+    },
+    renderTable() {
+        const tbody = document.getElementById('stats-table-body');
+        const stats = this.getStats();
+        tbody.innerHTML = '';
+        if (stats.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500">ยังไม่มีข้อมูลสถิติ</td></tr>';
+            return;
+        }
+        stats.forEach((s, idx) => {
+            let rowColor = idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50';
+            let medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '';
+            tbody.innerHTML += `
+                <tr class="${rowColor} border-b border-gray-100 hover:bg-blue-100 transition">
+                    <td class="p-3 font-bold">${medal} ${s.name}</td>
+                    <td class="p-3 text-sm">${s.mode}</td>
+                    <td class="p-3 text-center font-bold text-game-darkblue">${s.score}</td>
+                    <td class="p-3 text-center font-semibold text-game-green">${s.accuracy}%</td>
+                </tr>
+            `;
+        });
+    }
+};
+
+// --- 4. MATH GENERATOR ---
+const MathGen = {
+    random(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; },
+    generateQuestion() {
+        const op = Config.mathMode; 
+        const lvl = Config.difficulty;
+        let num1, num2, num3, num4, ans, qStr;
+        
+        switch (op) {
+            case 0: 
+                num1 = this.random(10, 20);
+                num2 = this.random(10, 20);
+                num3 = this.random(10, 20);
+                num4 = this.random(10, 20);
+                ans = num1 + num2 + num3 + num4;
+                qStr = `${num1} + ${num2} + ${num3} + ${num4}`;
+                break;
+            case 1: 
+                if (lvl === 1) { num1 = this.random(5, 15); num2 = this.random(1, num1-1); }
+                else if (lvl === 2) { num1 = this.random(20, 50); num2 = this.random(10, num1-1); }
+                else { num1 = this.random(50, 99); num2 = this.random(10, num1-1); }
+                ans = num1 - num2; qStr = `${num1} - ${num2}`;
+                break;
+            case 2: 
+                if (lvl === 1) { num1 = this.random(2, 5); num2 = this.random(2, 5); }
+                else if (lvl === 2) { num1 = this.random(2, 9); num2 = this.random(2, 9); }
+                else { num1 = this.random(10, 20); num2 = this.random(2, 9); }
+                ans = num1 * num2; qStr = `${num1} × ${num2}`;
+                break;
+            case 3: 
+                if (lvl === 1) { ans = this.random(2, 5); num2 = this.random(2, 5); }
+                else if (lvl === 2) { ans = this.random(2, 9); num2 = this.random(2, 9); }
+                else { ans = this.random(10, 20); num2 = this.random(2, 9); }
+                num1 = ans * num2; qStr = `${num1} ÷ ${num2}`;
+                break;
+        }
+        
+        let choices = [ans];
+        while (choices.length < Config.numChoices) {
+            let offset = this.random(-8, 8);
+            if (offset === 0) offset = 2;
+            let fake = ans + offset;
+            if (fake >= 0 && !choices.includes(fake)) {
+                choices.push(fake);
+            }
+        }
+        choices.sort(() => Math.random() - 0.5);
+        return { question: qStr, answer: ans, choices: choices };
+    }
+};
+
+// --- 5. GAME OBJECTS ---
+class Cloud {
+    constructor() { this.reset(true); }
+    reset(randomX = false) {
+        this.y = Math.random() * (height * 0.5);
+        this.x = randomX ? Math.random() * width : -200;
+        this.speed = Math.random() * 0.5 + 0.2;
+        this.scale = Math.random() * 0.5 + 0.5;
+        this.opacity = Math.random() * 0.3 + 0.3;
+    }
+    update(dt) {
+        this.x += this.speed * (dt / 16);
+        if (this.x > width + 200) this.reset();
+    }
+    draw(ctx) {
+        ctx.save(); ctx.translate(this.x, this.y); ctx.scale(this.scale, this.scale);
+        ctx.fillStyle = `rgba(255, 255, 255, ${this.opacity})`; ctx.beginPath();
+        ctx.arc(0, 0, 40, 0, Math.PI * 2); ctx.arc(30, -20, 50, 0, Math.PI * 2); ctx.arc(70, 0, 40, 0, Math.PI * 2);
+        ctx.fill(); ctx.restore();
+    }
+}
+
+class Balloon {
+    constructor(quadrantIndex, value, isCorrect) {
+        this.r = 60 + (width > 800 ? 20 : 0); 
+        this.value = value;
+        this.isCorrect = isCorrect;
+        this.color = Config.colors[quadrantIndex % Config.colors.length];
+        
+        const marginX = Math.max(this.r * 1.5, width * 0.15);
+        const marginYTop = Math.max(this.r * 1.5, height * 0.32); 
+        const marginYBot = Math.max(this.r * 1.5, height * 0.15);
+
+        switch(quadrantIndex) {
+            case 0: this.baseX = marginX; this.baseY = marginYTop; break; 
+            case 1: this.baseX = width - marginX; this.baseY = marginYTop; break; 
+            case 2: this.baseX = marginX; this.baseY = height - marginYBot; break; 
+            case 3: this.baseX = width - marginX; this.baseY = height - marginYBot; break; 
+        }
+        this.x = this.baseX; this.y = this.baseY;
+        this.wobblePhaseX = Math.random() * Math.PI * 2;
+        this.wobblePhaseY = Math.random() * Math.PI * 2;
+        this.floatSpeed = 0.001 + Math.random() * 0.001;
+        this.state = 'NORMAL'; this.shakeTimer = 0;
+    }
+    update(dt) {
+        if (this.state === 'SHAKING') {
+            this.shakeTimer -= dt;
+            this.x = this.baseX + Math.sin(this.shakeTimer * 0.5) * 5;
+            if (this.shakeTimer <= 0) this.state = 'NORMAL';
+        } else {
+            const time = Date.now();
+            this.x = this.baseX + Math.sin(this.wobblePhaseX + time * this.floatSpeed) * 20;
+            this.y = this.baseY + Math.cos(this.wobblePhaseY + time * this.floatSpeed * 0.8) * 15;
+        }
+    }
+    draw(ctx) {
+        ctx.save(); ctx.translate(this.x, this.y);
+        ctx.beginPath(); ctx.moveTo(0, this.r); ctx.quadraticCurveTo(-10, this.r + 20, 5, this.r + 40);
+        ctx.strokeStyle = 'white'; ctx.lineWidth = 2; ctx.stroke();
+        let drawColor = this.state === 'SHAKING' ? '#ef4444' : this.color;
+        ctx.beginPath(); ctx.arc(0, 0, this.r, 0, Math.PI * 2); ctx.fillStyle = drawColor; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.1)'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(-this.r * 0.3, -this.r * 0.3, this.r * 0.2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fill();
+        ctx.fillStyle = 'white'; ctx.font = `bold ${this.r * 0.65}px Kanit`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.5)';
+        ctx.shadowBlur = 4; ctx.shadowOffsetY = 2; ctx.fillText(this.value, 0, 5); ctx.restore();
+    }
+}
+
+class Particle {
+    constructor(x, y, color, type) {
+        this.x = x; this.y = y; this.color = color; this.type = type;
+        this.life = 1.0; this.decay = Math.random() * 0.02 + 0.02;
+        if (type === 'CONFETTI') {
+            const angle = Math.random() * Math.PI * 2; const speed = Math.random() * 15 + 5;
+            this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed;
+            this.size = Math.random() * 8 + 4; this.rot = Math.random() * Math.PI; this.rotSpeed = (Math.random() - 0.5) * 0.5;
+        } else if (type === 'SHOCKWAVE') { this.r = 10; this.growth = 15; this.decay = 0.04;
+        } else if (type === 'SPARKLE') { this.vx = (Math.random() - 0.5) * 4; this.vy = (Math.random() - 0.5) * 4; this.size = Math.random() * 4 + 2; }
+    }
+    update(dt) {
+        let timeMult = dt / 16.66; this.life -= this.decay * timeMult;
+        if (this.type === 'CONFETTI') { this.x += this.vx * timeMult; this.y += this.vy * timeMult; this.vy += 0.5 * timeMult; this.rot += this.rotSpeed * timeMult; } 
+        else if (this.type === 'SHOCKWAVE') { this.r += this.growth * timeMult; } 
+        else if (this.type === 'SPARKLE') { this.x += this.vx * timeMult; this.y += this.vy * timeMult; }
+    }
+    draw(ctx) {
+        if (this.life <= 0) return;
+        ctx.save(); ctx.globalAlpha = this.life;
+        if (this.type === 'CONFETTI') { ctx.translate(this.x, this.y); ctx.rotate(this.rot); ctx.fillStyle = this.color; ctx.fillRect(-this.size/2, -this.size/2, this.size, this.size); } 
+        else if (this.type === 'SHOCKWAVE') { ctx.beginPath(); ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255, 255, 255, 1)'; ctx.lineWidth = 10 * this.life; ctx.stroke(); } 
+        else if (this.type === 'SPARKLE') { ctx.fillStyle = 'white'; ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+    }
+}
+
+class FloatingText {
+    constructor(x, y, text, color) { this.x = x; this.y = y; this.text = text; this.color = color; this.life = 1.0; this.vy = -2; }
+    update(dt) { let timeMult = dt / 16.66; this.y += this.vy * timeMult; this.life -= 0.02 * timeMult; }
+    draw(ctx) {
+        if (this.life <= 0) return;
+        ctx.save(); ctx.globalAlpha = this.life; ctx.font = "bold 40px Kanit"; ctx.fillStyle = this.color; ctx.strokeStyle = "white"; ctx.lineWidth = 4; ctx.textAlign = "center";
+        ctx.strokeText(this.text, this.x, this.y); ctx.fillText(this.text, this.x, this.y); ctx.restore();
+    }
+}
+
+// --- 6. MEDIAPIPE INTEGRATION (SMOOTHED) ---
+const vision = {
+    hands: null, camera: null,
+    async init() {
+        if (State.camInitialized) { startGame(); return; } 
+        const videoElement = document.getElementById('webcam');
+        document.getElementById('btn-start').classList.add('hidden');
+        document.getElementById('loading-cam').classList.remove('hidden');
+        document.getElementById('loading-cam').classList.add('flex');
+        try {
+            this.hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+            this.hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+            this.hands.onResults(this.onResults.bind(this));
+            this.camera = new Camera(videoElement, {
+                onFrame: async () => { await this.hands.send({image: videoElement}); },
+                width: 640, height: 480
+            });
+            await this.camera.start();
+            State.camInitialized = true;
+            startGame(); 
+        } catch (e) {
+            alert("ไม่สามารถเข้าถึงกล้องได้ กรุณาอนุญาตให้ระบบเข้าถึงกล้องแล้วรีเฟรชหน้าเว็บอีกครั้งครับ");
+            document.getElementById('loading-cam').classList.add('hidden');
+            document.getElementById('btn-start').classList.remove('hidden');
+        }
+    },
+    onResults(results) {
+        if (State.mode !== 'PLAYING') return;
+        const video = document.getElementById('webcam');
+        if (!video.videoWidth) return;
+
+        let drawWidth = width, drawHeight = height, drawX = 0, drawY = 0;
+        const vRatio = video.videoWidth / video.videoHeight;
+        const cRatio = width / height;
+        if (cRatio > vRatio) { drawHeight = width / vRatio; drawY = (height - drawHeight) / 2; } 
+        else { drawWidth = height * vRatio; drawX = (width - drawWidth) / 2; }
+        
+        const currentTime = Date.now();
+
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            results.multiHandLandmarks.forEach((landmarks, index) => {
+                const indexTip = landmarks[8]; 
+                let rawX = drawX + drawWidth - (indexTip.x * drawWidth); 
+                let rawY = drawY + (indexTip.y * drawHeight);
+                
+                // ถ้ายินดีต้อนรับมือใหม่ (ยังไม่มีในสารบบ) ให้สร้าง Object ขึ้นมารองรับ
+                if (!State.hands[index]) {
+                    State.hands[index] = {
+                        pos: { x: rawX, y: rawY },
+                        prevPos: { x: rawX, y: rawY },
+                        targetPos: { x: rawX, y: rawY },
+                        lastDetectionTime: currentTime
+                    };
+                } else {
+                    // ส่งตำแหน่งเป้าหมายไปให้ลูปหลักค่อยๆ ลากตามอย่างนุ่มนวล
+                    State.hands[index].targetPos = { x: rawX, y: rawY };
+                    State.hands[index].lastDetectionTime = currentTime;
+                }
+            });
+        }
+
+        // ล้างข้อมูลมือที่หายไปเกิน 300 มิลลิวินาที ออกจากหน้าจออัตโนมัติ
+        for (let idx in State.hands) {
+            if (currentTime - State.hands[idx].lastDetectionTime > 300) {
+                delete State.hands[idx];
+            }
+        }
+    }
+};
+
+// --- 7. GAME LOGIC & PHYSICS ---
+function distToSegment(p, v, w) {
+    const l2 = Math.pow(w.x - v.x, 2) + Math.pow(w.y - v.y, 2);
+    if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+    let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    const proj = { x: v.x + t * (w.x - v.x), y: v.y + t * (w.y - v.y) };
+    return Math.hypot(p.x - proj.x, p.y - proj.y);
+}
+
+function spawnBalloons() {
+    State.balloons = [];
+    if (!State.currentMath) return;
+    State.currentMath.choices.forEach((choice, index) => {
+        const isCorrect = choice === State.currentMath.answer;
+        State.balloons.push(new Balloon(index, choice, isCorrect));
+    });
+}
+
+function updateHUD() {
+    document.getElementById('hud-player-name').innerText = State.playerName;
+    document.getElementById('hud-qnum').innerText = State.currentQuestionNum;
+    document.getElementById('hud-total-q').innerText = Config.maxQuestions > 0 ? Config.maxQuestions : '∞';
+    document.getElementById('hud-time').innerText = State.timeRemaining;
+    document.getElementById('hud-question').innerText = State.currentMath ? `${State.currentMath.question} = ?` : '';
+    document.getElementById('hud-score').innerText = State.score;
+}
+
+function nextQuestion() {
+    if (Config.maxQuestions > 0 && State.currentQuestionNum >= Config.maxQuestions) {
+        endGame();
+        return;
+    }
+    State.currentQuestionNum++;
+    State.currentMath = MathGen.generateQuestion();
+    State.questionState = 'PLAYING';
+    spawnBalloons();
+    updateHUD();
+}
+
+function triggerExplosion(x, y, color, count = 30) {
+    for (let i = 0; i < count; i++) State.particles.push(new Particle(x, y, color, 'CONFETTI'));
+    for (let i = 0; i < 15; i++) State.particles.push(new Particle(x, y, '#ffffff', 'SPARKLE'));
+    State.particles.push(new Particle(x, y, color, 'SHOCKWAVE'));
+}
+
+function checkCollisions() {
+    if (State.questionState !== 'PLAYING') return;
+    Object.values(State.hands).forEach(hand => {
+        if (!hand.pos || !hand.prevPos) return;
+
+        // Teleport Guard: ถ้าพิกัดกระโดดข้ามฟากกะทันหันเกินไป (เช่น เอามือเข้าออกกล้องใหม่) จะไม่ตรวจจับชนเพื่อเซฟคะแนนเด็กๆ
+        const moveDist = Math.hypot(hand.pos.x - hand.prevPos.x, hand.pos.y - hand.prevPos.y);
+        if (moveDist > 250) {
+            hand.prevPos = { x: hand.pos.x, y: hand.pos.y };
+            return;
+        }
+        
+        State.balloons.forEach(balloon => {
+            if (balloon.state === 'SHAKING') return;
+            const dist = distToSegment({ x: balloon.x, y: balloon.y }, hand.prevPos, hand.pos);
+            if (dist <= balloon.r) {
+                if (balloon.isCorrect) {
+                    AudioSys.playPop(); AudioSys.playWin();
+                    State.score += Config.scorePerCorrect; State.correctCount++;
+                    State.questionState = 'POST_DELAY';
+                    triggerExplosion(balloon.x, balloon.y, balloon.color, 40);
+                    State.floatingTexts.push(new FloatingText(balloon.x, balloon.y - 40, `+${Config.scorePerCorrect}`, '#22c55e'));
+                    State.balloons = State.balloons.filter(b => b !== balloon);
+                    updateHUD();
+                    setTimeout(() => { if (State.mode === 'PLAYING') nextQuestion(); }, 1000);
+                } else {
+                    AudioSys.playError();
+                    State.score = Math.max(0, State.score - Config.penaltyPerWrong); State.wrongCount++;
+                    State.screenFlash = 1.0; balloon.state = 'SHAKING'; balloon.shakeTimer = 500;
+                    triggerExplosion(balloon.x, balloon.y, '#ef4444', 15);
+                    State.floatingTexts.push(new FloatingText(balloon.x, balloon.y - 40, `-${Config.penaltyPerWrong}`, '#ef4444'));
+                    updateHUD();
+                }
+            }
+        });
+    });
+}
+
+// --- 8. GAME LOOP & RENDER ---
+function update(dt) {
+    if (State.mode !== 'PLAYING') return;
+
+    // ระบบ LERP Smoothing รันที่ลูปหลัก 60 เฟรมต่อวินาที ดึงตำแหน่งเคลื่อนที่ตามมือแบบเรียลไทม์ ไร้รอยต่อ
+    Object.values(State.hands).forEach(hand => {
+        hand.prevPos = { x: hand.pos.x, y: hand.pos.y }; // เซ็ตค่าตำแหน่งก่อนหน้าในเฟรมนี้ก่อน
+        
+        const lerpFactor = 0.28; // ค่าความหนืดพรีเมียม (0.2 - 0.3 คือจุดสมดุลที่ดีที่สุดระหว่างความลื่นไหลและความไวเรียลไทม์)
+        hand.pos.x += (hand.targetPos.x - hand.pos.x) * lerpFactor;
+        hand.pos.y += (hand.targetPos.y - hand.pos.y) * lerpFactor;
+    });
+
+    State.clouds.forEach(cloud => cloud.update(dt));
+    State.balloons.forEach(balloon => balloon.update(dt));
+    State.particles.forEach(p => p.update(dt));
+    State.particles = State.particles.filter(p => p.life > 0);
+    State.floatingTexts.forEach(ft => ft.update(dt));
+    State.floatingTexts = State.floatingTexts.filter(ft => ft.life > 0);
+    if (State.screenFlash > 0) State.screenFlash = Math.max(0, State.screenFlash - dt * 0.003);
+    
+    checkCollisions();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, width, height);
+    const video = document.getElementById('webcam');
+    if (video && video.readyState >= 2) {
+        ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1);
+        const vRatio = video.videoWidth / video.videoHeight;
+        const cRatio = width / height;
+        let drawWidth = width, drawHeight = height, drawX = 0, drawY = 0;
+        if (cRatio > vRatio) { drawHeight = width / vRatio; drawY = (height - drawHeight) / 2; } 
+        else { drawWidth = height * vRatio; drawX = (width - drawWidth) / 2; }
+        ctx.drawImage(video, drawX, drawY, drawWidth, drawHeight); ctx.restore();
+    } else {
+        ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, width, height);
+    }
+    State.clouds.forEach(cloud => cloud.draw(ctx));
+    State.balloons.forEach(balloon => balloon.draw(ctx));
+    State.particles.forEach(p => p.draw(ctx));
+    State.floatingTexts.forEach(ft => ft.draw(ctx));
+
+    // วาดเส้นและเป้าเอฟเฟกต์ชี้ตำแหน่งมือแบบเรียลไทม์
+    Object.values(State.hands).forEach(hand => {
+        if (!hand.pos) return;
+        ctx.beginPath(); ctx.moveTo(hand.prevPos.x, hand.prevPos.y); ctx.lineTo(hand.pos.x, hand.pos.y);
+        ctx.strokeStyle = 'rgba(79, 195, 247, 0.7)'; ctx.lineWidth = 14; ctx.lineCap = 'round'; ctx.stroke();
+        
+        ctx.beginPath(); ctx.arc(hand.pos.x, hand.pos.y, 15, 0, Math.PI * 2); ctx.fillStyle = '#ffeb3b'; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#0288d1'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(hand.pos.x, hand.pos.y, 25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255, 235, 59, 0.35)'; ctx.fill();
+    });
+    if (State.screenFlash > 0) { ctx.fillStyle = `rgba(239, 68, 68, ${State.screenFlash * 0.4})`; ctx.fillRect(0, 0, width, height); }
+}
+
+function gameLoop(timestamp) {
+    if (!State.lastTimestamp) State.lastTimestamp = timestamp;
+    const dt = timestamp - State.lastTimestamp; State.lastTimestamp = timestamp;
+    update(dt); draw();
+    if (State.mode === 'PLAYING') State.animationFrameId = requestAnimationFrame(gameLoop);
+}
+
+// --- 9. GAME CONTROL FLOW ---
+function initClouds() { State.clouds = []; for (let i = 0; i < 6; i++) State.clouds.push(new Cloud()); }
+
+function startGame() {
+    AudioSys.init();
+    const bgm = document.getElementById('bgm'); bgm.volume = 0.2;
+    bgm.play().catch(() => console.log('Autoplay blocked'));
+    const nameInput = document.getElementById('input-player-name').value.trim();
+    State.playerName = nameInput || 'ผู้เล่นนิรนาม';
+    Config.mathMode = parseInt(document.getElementById('select-mode').value);
+    Config.difficulty = parseInt(document.getElementById('select-level').value);
+    State.score = 0; State.currentQuestionNum = 1; State.correctCount = 0; State.wrongCount = 0;
+    State.timeRemaining = Config.timeLimit; State.mode = 'PLAYING'; State.questionState = 'PLAYING';
+    State.particles = []; State.floatingTexts = []; State.hands = {}; State.lastTimestamp = 0;
+    initClouds(); State.currentMath = MathGen.generateQuestion(); spawnBalloons();
+    document.getElementById('screen-start').classList.add('hidden');
+    document.getElementById('screen-end').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    updateHUD();
+    if (State.timerIntervalId) clearInterval(State.timerIntervalId);
+    State.timerIntervalId = setInterval(() => {
+        if (State.mode !== 'PLAYING') return;
+        State.timeRemaining--; updateHUD();
+        if (State.timeRemaining <= 0) endGame();
+    }, 1000);
+    if (State.animationFrameId) cancelAnimationFrame(State.animationFrameId);
+    requestAnimationFrame(gameLoop);
+}
+
+function endGame() {
+    State.mode = 'GAME_OVER';
+    if (State.timerIntervalId) clearInterval(State.timerIntervalId);
+    if (State.animationFrameId) cancelAnimationFrame(State.animationFrameId);
+    AudioSys.playGameOver();
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('screen-end').classList.remove('hidden');
+    const totalAttempts = State.correctCount + State.wrongCount;
+    const accuracy = totalAttempts > 0 ? Math.round((State.correctCount / totalAttempts) * 100) : 0;
+    let stars = '⭐'; let rankText = 'พยายามเข้า!';
+    if (accuracy >= 80 && State.score >= 50) { stars = '⭐⭐⭐'; rankText = 'ยอดเยี่ยมสุดๆ!'; } 
+    else if (accuracy >= 50 || State.score >= 30) { stars = '⭐⭐'; rankText = 'ทำได้ดีมาก!'; }
+    document.getElementById('end-stars').innerText = stars;
+    document.getElementById('end-rank').innerText = rankText;
+    document.getElementById('end-score').innerText = State.score;
+    document.getElementById('end-accuracy').innerText = `${accuracy}%`;
+    document.getElementById('end-correct').innerText = State.correctCount;
+    document.getElementById('end-wrong').innerText = State.wrongCount;
+    const modeNames = ['บวก', 'ลบ', 'คูณ', 'หาร'];
+    StatsManager.saveStat(State.playerName, State.score, accuracy, modeNames[Config.mathMode], Config.difficulty);
+}
+
+// --- 10. EVENT LISTENERS ---
+document.getElementById('btn-start').addEventListener('click', () => { AudioSys.init(); vision.init(); });
+document.getElementById('btn-restart').addEventListener('click', () => { document.getElementById('screen-end').classList.add('hidden'); document.getElementById('screen-start').classList.remove('hidden'); });
+document.getElementById('btn-show-stats').addEventListener('click', () => { StatsManager.renderTable(); document.getElementById('screen-stats').classList.remove('hidden'); });
+document.getElementById('btn-close-stats').addEventListener('click', () => { document.getElementById('screen-stats').classList.add('hidden'); });
+document.getElementById('btn-settings').addEventListener('click', () => { document.getElementById('set-time').value = Config.timeLimit; document.getElementById('set-questions').value = Config.maxQuestions; document.getElementById('screen-settings').classList.remove('hidden'); });
+document.getElementById('btn-save-settings').addEventListener('click', () => { Config.timeLimit = parseInt(document.getElementById('set-time').value); Config.maxQuestions = parseInt(document.getElementById('set-questions').value); document.getElementById('screen-settings').classList.add('hidden'); });
+</script>
+</body>
+</html>
